@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Javed AI</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+      body { max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+      h1 { margin-bottom: .25rem; }
+      #chat { border: 1px solid #8886; border-radius: 12px; min-height: 55vh; padding: 1rem; }
+      .message { white-space: pre-wrap; margin: .75rem 0; }
+      .user { font-weight: 600; }
+      form { display: flex; gap: .5rem; margin-top: 1rem; }
+      input { flex: 1; padding: .8rem; }
+      button { padding: .7rem 1rem; cursor: pointer; }
+      #status { opacity: .7; }
+    </style>
+  </head>
+  <body>
+    <h1>Javed AI</h1>
+    <p>Personal assistant · English and اردو</p>
+    <main id="chat" aria-live="polite"></main>
+    <form id="form">
+      <input id="message" maxlength="8000" autocomplete="off" placeholder="Write a message..." required>
+      <button>Send</button>
+    </form>
+    <p id="status"></p>
+    <script>
+      const api = new URLSearchParams(location.search).get("api") || "http://127.0.0.1:8000";
+      const chat = document.querySelector("#chat");
+      const form = document.querySelector("#form");
+      const input = document.querySelector("#message");
+      const status = document.querySelector("#status");
+      const sessionId = crypto.randomUUID();
+
+      function addMessage(who, text) {
+        const node = document.createElement("div");
+        node.className = `message ${who}`;
+        node.textContent = `${who === "user" ? "You" : "Javed"}: ${text}`;
+        chat.append(node);
+        return node;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = input.value.trim();
+        if (!message) return;
+        input.value = "";
+        addMessage("user", message);
+        const replyNode = addMessage("assistant", "");
+        status.textContent = "Thinking...";
+        try {
+          const response = await fetch(`${api}/chat/stream`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message, session_id: sessionId, language: "en" })
+          });
+          if (!response.ok || !response.body) throw new Error(`Request failed (${response.status})`);
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const events = buffer.split("\n\n");
+            buffer = events.pop() || "";
+            for (const eventText of events) {
+              const eventName = eventText.match(/^event: (.+)$/m)?.[1];
+              const data = eventText.match(/^data: (.+)$/m)?.[1];
+              if (!data) continue;
+              const payload = JSON.parse(data);
+              if (eventName === "token") replyNode.textContent += payload.text;
+              if (eventName === "error") throw new Error(payload.detail);
+            }
+          }
+          status.textContent = "";
+        } catch (error) {
+          replyNode.textContent = `Javed: ${error.message}`;
+          status.textContent = "Check that the API is running and CORS is configured.";
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+"""Javed AI application package."""
